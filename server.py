@@ -1,58 +1,48 @@
 
 import os
 import uuid
-import shutil
-import threading
 import subprocess
-
 from pathlib import Path
-from datetime import datetime, timezone
+from threading import Lock
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, BackgroundTasks, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from pipeline import process_video
 
-
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
-DATA.mkdir(exist_ok=True)
+DATA.mkdir(parents=True, exist_ok=True)
 
-MAX_DURATION = 420
 MAX_SIZE = 500 * 1024 * 1024
+MAX_DURATION = 420
 
-app = FastAPI(
-    title="AI Dubbing Studio",
-    version="1.0.0"
-)
+JOBS = {}
+JOBS_LOCK = Lock()
 
-# Configure this for your deployed frontend domain.
-# Keep the backend private or add authentication before public deployment.
-ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
-    if origin.strip()
+app = FastAPI(title="AI Dubbing Studio")
+
+origins = [
+    item.strip()
+    for item in os.getenv("ALLOWED_ORIGINS", "*").split(",")
+    if item.strip()
 ]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS or ["*"],
+    allow_origins=origins,
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["*"]
+    allow_headers=["*"],
 )
 
-jobs = {}
-jobs_lock = threading.Lock()
 
-
-def update_job(job_id, progress, message):
-    with jobs_lock:
-        if job_id in jobs:
-            jobs[job_id]["progress"] = progress
-            jobs[job_id]["message"] = message
+def update_job(job_id, **values):
+    with JOBS_LOCK:
+        if job_id in JOBS:
+            JOBS[job_id].update(values)
 
 
 def get_video_duration(path):
@@ -65,230 +55,207 @@ def get_video_duration(path):
             str(path)
         ],
         capture_output=True,
-        text=True
+        text=True,
+        check=True
     )
-
-    if result.returncode != 0:
-        raise RuntimeError("Unable to read video duration.")
 
     return float(result.stdout.strip())
 
 
 def run_job(
     job_id,
-    video_path,
+    input_path,
     output_path,
     subtitle_path,
     source_language,
-    target_language
+    target_language,
+    gemini_api_key
 ):
     try:
-        with jobs_lock:
-            jobs[job_id]["state"] = "processing"
-            jobs[job_id]["status"] = "Processing"
-
-        result = process_video(
-            video_path=video_path,
-            output_path=output_path,
-            subtitle_path=subtitle_path,
-            source_language=source_language,
-            target_language=target_language,
-            progress_callback=lambda p, m: update_job(
-                job_id, p, m
-            )
+        update_job(
+            job_id,
+            status="processing",
+            progress=5,
+            message="Starting transcription..."
         )
 
-        with jobs_lock:
-            jobs[job_id].update({
-                "state": "completed",
-                "status": "Completed",
-                "progress": 100,
-                "message": "Your dubbed video is ready.",
-                "video_url": f"/api/download/{job_id}/video",
-                "subtitle_url": f"/api/download/{job_id}/subtitle",
-                "detected_language": result["detected_language"],
-                "segments": result["segments"]
-            })
+        def progress_callback(progress, message):
+            update_job(
+                job_id,
+                progress=progress,
+                message=message
+            )
+
+        process_video(
+            video_path=str(input_path),
+            output_path=str(output_path),
+            subtitle_path=str(subtitle_path),
+            source_language=source_language,
+            target_language=target_language,
+            gemini_api_key=gemini_api_key,
+            progress_callback=progress_callback
+        )
+
+        if not output_path.exists() or not subtitle_path.exists():
+            raise RuntimeError("The output files were not created.")
+
+        update_job(
+            job_id,
+            status="completed",
+            progress=100,
+            message="Your dubbed video is ready.",
+            video_url=f"/api/download/{job_id}/video",
+            subtitle_url=f"/api/download/{job_id}/subtitle"
+        )
 
     except Exception as error:
-        with jobs_lock:
-            jobs[job_id].update({
-                "state": "failed",
-                "status": "Failed",
-                "progress": 0,
-                "message": str(error)[:1000]
-            })
-
-        for path in (output_path, subtitle_path):
-            try:
-                Path(path).unlink(missing_ok=True)
-            except OSError:
-                pass
+        update_job(
+            job_id,
+            status="failed",
+            progress=0,
+            message=str(error)[:500]
+        )
 
     finally:
         try:
-            Path(video_path).unlink(missing_ok=True)
-        except OSError:
+            input_path.unlink(missing_ok=True)
+        except Exception:
             pass
 
 
-@app.get("/api/health")
-def health():
-    return {
-        "status": "online",
-        "service": "AI Dubbing Studio",
-        "time": datetime.now(timezone.utc).isoformat()
-    }
+@app.get("/")
+async def home():
+    return FileResponse(ROOT / "index.html")
+
+
+@app.get("/style.css")
+async def style():
+    return FileResponse(ROOT / "style.css", media_type="text/css")
+
+
+@app.get("/app.js")
+async def javascript():
+    return FileResponse(ROOT / "app.js", media_type="application/javascript")
 
 
 @app.post("/api/jobs")
 async def create_job(
-    video: UploadFile = File(...),
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
     source_language: str = Form("auto"),
     target_language: str = Form("hinglish"),
     translation_style: str = Form("natural"),
-    voice_strategy: str = Form("distinct")
+    voice_strategy: str = Form("distinct"),
+    gemini_api_key: str = Form(...)
 ):
-    allowed_languages = {
-        "auto", "en", "hi", "ko", "ja", "zh", "es"
-    }
+    api_key = gemini_api_key.strip()
 
-    allowed_targets = {
-        "hinglish", "hi", "en"
-    }
-
-    if source_language not in allowed_languages:
+    if not api_key:
         raise HTTPException(
             status_code=400,
-            detail="Unsupported source language."
+            detail="Gemini API key is required."
         )
 
-    if target_language not in allowed_targets:
+    if len(api_key) > 500:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid API key."
+        )
+
+    if target_language not in ("hinglish", "hi", "en"):
         raise HTTPException(
             status_code=400,
             detail="Unsupported target language."
         )
 
-    if translation_style != "natural":
+    if source_language not in ("auto", "en", "hi", "ko", "ja", "zh", "es"):
         raise HTTPException(
             status_code=400,
-            detail="Unsupported translation style."
+            detail="Unsupported source language."
         )
 
-    if voice_strategy != "distinct":
-        raise HTTPException(
-            status_code=400,
-            detail="Unsupported voice strategy."
-        )
+    job_id = uuid.uuid4().hex
 
-    filename = Path(video.filename or "").name
-
-    if not filename:
-        raise HTTPException(
-            status_code=400,
-            detail="Please select a video."
-        )
-
-    extension = Path(filename).suffix.lower()
-
-    if extension not in {
-        ".mp4", ".mov", ".webm", ".mkv", ".avi"
-    }:
-        raise HTTPException(
-            status_code=400,
-            detail="Unsupported video format."
-        )
-
-    job_id = uuid.uuid4().hex[:12]
-
-    video_path = DATA / f"{job_id}{extension}"
+    input_path = DATA / f"{job_id}_input"
     output_path = DATA / f"{job_id}_dubbed.mp4"
     subtitle_path = DATA / f"{job_id}_subtitles.srt"
 
-    total_size = 0
+    size = 0
 
     try:
-        with open(video_path, "wb") as output:
+        with input_path.open("wb") as destination:
             while True:
-                chunk = await video.read(1024 * 1024)
+                chunk = await file.read(1024 * 1024)
 
                 if not chunk:
                     break
 
-                total_size += len(chunk)
+                size += len(chunk)
 
-                if total_size > MAX_SIZE:
+                if size > MAX_SIZE:
                     raise HTTPException(
                         status_code=413,
-                        detail="Video exceeds the 500 MB upload limit."
+                        detail="Video exceeds the 500 MB limit."
                     )
 
-                output.write(chunk)
+                destination.write(chunk)
 
-    except Exception:
-        video_path.unlink(missing_ok=True)
-        raise
+        if size == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="The uploaded video is empty."
+            )
 
-    finally:
-        await video.close()
-
-    try:
-        duration = get_video_duration(video_path)
+        try:
+            duration = get_video_duration(input_path)
+        except Exception:
+            raise HTTPException(
+                status_code=400,
+                detail="Unable to read this video. Check that it is valid."
+            )
 
         if duration <= 0 or duration > MAX_DURATION:
             raise HTTPException(
                 status_code=400,
-                detail="Video must be between 1 second and 7 minutes."
+                detail="Video must be 7 minutes or shorter."
             )
 
-    except HTTPException:
-        video_path.unlink(missing_ok=True)
-        raise
+        with JOBS_LOCK:
+            JOBS[job_id] = {
+                "status": "queued",
+                "progress": 0,
+                "message": "Your video has been uploaded."
+            }
 
-    except Exception as error:
-        video_path.unlink(missing_ok=True)
-
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid video: {str(error)}"
-        )
-
-    with jobs_lock:
-        jobs[job_id] = {
-            "job_id": job_id,
-            "state": "queued",
-            "status": "Queued",
-            "progress": 0,
-            "message": "Your video is waiting for processing.",
-            "created_at": datetime.now(timezone.utc).isoformat()
-        }
-
-    worker = threading.Thread(
-        target=run_job,
-        args=(
+        background_tasks.add_task(
+            run_job,
             job_id,
-            video_path,
+            input_path,
             output_path,
             subtitle_path,
             source_language,
-            target_language
-        ),
-        daemon=True
-    )
+            target_language,
+            api_key
+        )
 
-    worker.start()
+        return {
+            "job_id": job_id,
+            "status": "queued",
+            "message": "Video uploaded successfully."
+        }
 
-    return {
-        "job_id": job_id,
-        "state": "queued",
-        "message": "Dubbing job created successfully."
-    }
+    except Exception:
+        input_path.unlink(missing_ok=True)
+        raise
+
+    finally:
+        await file.close()
 
 
 @app.get("/api/jobs/{job_id}")
-def job_status(job_id: str):
-    with jobs_lock:
-        job = jobs.get(job_id)
+async def job_status(job_id: str):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
 
         if not job:
             raise HTTPException(
@@ -296,18 +263,32 @@ def job_status(job_id: str):
                 detail="Job not found."
             )
 
-        return dict(job)
+        return {
+            "job_id": job_id,
+            **job
+        }
 
 
 @app.get("/api/download/{job_id}/{file_type}")
-def download_file(job_id: str, file_type: str):
+async def download_file(job_id: str, file_type: str):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+
+    if not job or job.get("status") != "completed":
+        raise HTTPException(
+            status_code=404,
+            detail="Completed file not found."
+        )
+
     if file_type == "video":
         path = DATA / f"{job_id}_dubbed.mp4"
         filename = "dubbed_video.mp4"
+        media_type = "video/mp4"
 
     elif file_type == "subtitle":
         path = DATA / f"{job_id}_subtitles.srt"
-        filename = "dubbed_subtitles.srt"
+        filename = "subtitles.srt"
+        media_type = "application/x-subrip"
 
     else:
         raise HTTPException(
@@ -315,54 +296,21 @@ def download_file(job_id: str, file_type: str):
             detail="Invalid download type."
         )
 
-    with jobs_lock:
-        job = jobs.get(job_id)
-
-        if not job or job["state"] != "completed":
-            raise HTTPException(
-                status_code=404,
-                detail="File is not ready."
-            )
-
     if not path.exists():
         raise HTTPException(
             status_code=404,
-            detail="Download file not found."
+            detail="File no longer exists."
         )
 
-    media_type = (
-        "video/mp4"
-        if file_type == "video"
-        else "application/x-subrip"
-    )
-
     return FileResponse(
-        path=str(path),
+        path,
         filename=filename,
         media_type=media_type
     )
 
 
-# Serve the frontend when it is hosted alongside this backend.
-for filename in ("index.html", "style.css", "app.js"):
-    path = ROOT / filename
-
-    if path.exists():
-        app.mount(
-            f"/static-{filename}",
-            StaticFiles(directory=str(ROOT)),
-            name=f"static-{filename}"
-        )
-
-
-@app.get("/")
-def home():
-    path = ROOT / "index.html"
-
-    if not path.exists():
-        return {
-            "service": "AI Dubbing Studio",
-            "message": "Backend online. Frontend not installed."
-        }
-
-    return FileResponse(path)
+app.mount(
+    "/data",
+    StaticFiles(directory=str(DATA)),
+    name="data"
+)
