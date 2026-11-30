@@ -10,23 +10,66 @@
 </head>
 <body>
 
-  <div class="app">
-    <header class="navbar">
-      <a class="brand" href="#">
-        <span class="brand-icon">✦</span>
-        <span>AI Dubbing <b>Studio</b></span>
-      </a>
-      <span class="status"><i></i> CLOUD STUDIO</span>
-    </header>
+<div class="app">
+  <header class="navbar">
+    <a class="brand" href="#">
+      <span class="brand-icon">✦</span>
+      <span>AI Dubbing <b>Studio</b></span>
+    </a>
+    <button id="settingsButton" type="button">⚙ Settings</button>
+  </header>
 
-    <main>
-      <section class="hero">
-        <div class="eyebrow">YOUR PERSONAL AI DUBBING WORKSPACE</div>
-        <h1>Every voice.<br><span>Every language.</span></h1>
-        <p>Transform videos into naturally dubbed experiences with AI-powered transcription, translation and voice generation.</p>
+  <main>
+    <section class="hero">
+      <div class="eyebrow">YOUR PERSONAL AI DUBBING WORKSPACE</div>
+      <h1>Every voice.<br><span>Every language.</span></h1>
+      <p>Transform videos into naturally dubbed experiences with AI-powered transcription, translation and voice generation.</p>
+    </section>
+
+    <section class="workspace">
+
+      <section id="settingsPanel" class="hidden">
+        <div class="section-heading">
+          <div>
+            <span class="step">PERSONAL CONFIGURATION</span>
+            <h2>AI Provider Settings</h2>
+          </div>
+          <button id="closeSettings" type="button">✕</button>
+        </div>
+
+        <div class="setting">
+          <label for="geminiKey">Google AI Studio API Key</label>
+          <input
+            id="geminiKey"
+            type="password"
+            placeholder="Enter your Gemini API key"
+            autocomplete="off"
+          >
+        </div>
+
+        <div class="setting" style="margin-top:15px">
+          <label>
+            <input type="checkbox" id="showKey">
+            Show API key
+          </label>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:18px">
+          <button class="primary-btn" id="saveKey" type="button">Save API Key</button>
+          <button class="primary-btn" id="deleteKey" type="button">Delete Key</button>
+        </div>
+
+        <p id="keyStatus" style="margin-top:12px;color:#929bad;font-size:12px">
+          Your key is stored in this browser only.
+        </p>
+
+        <div class="notice" style="margin-top:18px">
+          <span>ⓘ</span>
+          <p>Do not share your API key. Browser storage is convenient but is not a secure vault. Use this only on a trusted device and a website you control.</p>
+        </div>
       </section>
 
-      <section class="workspace">
+      <section id="mainWorkspace">
         <div class="section-heading">
           <div>
             <span class="step">01 — UPLOAD</span>
@@ -95,11 +138,11 @@
 
         <div class="notice">
           <span>ⓘ</span>
-          <p>Different synthetic voices will be assigned to detected speakers. This version does not clone original actors' voices or perform lip-sync.</p>
+          <p>Different synthetic voices will be assigned to dialogue segments. This version does not clone original voices or perform lip-sync.</p>
         </div>
 
         <button class="primary-btn" id="startBtn" disabled>
-          <span>✦</span> Start AI dubbing <span class="arrow">→</span>
+          ✦ Start AI dubbing <span class="arrow">→</span>
         </button>
 
         <section class="progress-section hidden" id="progressSection">
@@ -124,14 +167,85 @@
           <a id="downloadSubtitle" class="secondary-download" href="#" download>Download subtitles (.SRT)</a>
         </section>
       </section>
+    </section>
 
-      <footer>
-        <span>AI DUBBING STUDIO</span>
-        <span>PERSONAL CLOUD WORKSPACE</span>
-      </footer>
-    </main>
-  </div>
+    <footer>
+      <span>AI DUBBING STUDIO</span>
+      <span>PERSONAL CLOUD WORKSPACE</span>
+    </footer>
+  </main>
+</div>
 
-  <script src="app.js"></script>
+<script src="app.js"></script>
+
+<script>
+(() => {
+  const KEY_NAME = "ai_dubbing_gemini_key";
+
+  const settingsButton = document.getElementById("settingsButton");
+  const settingsPanel = document.getElementById("settingsPanel");
+  const mainWorkspace = document.getElementById("mainWorkspace");
+  const geminiKey = document.getElementById("geminiKey");
+  const keyStatus = document.getElementById("keyStatus");
+
+  function loadKey() {
+    try {
+      const saved = localStorage.getItem(KEY_NAME);
+      geminiKey.value = saved || "";
+      keyStatus.textContent = saved
+        ? "A Gemini API key is saved in this browser."
+        : "No API key saved yet.";
+    } catch {
+      keyStatus.textContent = "Browser storage is unavailable.";
+    }
+  }
+
+  settingsButton.addEventListener("click", () => {
+    settingsPanel.classList.toggle("hidden");
+    mainWorkspace.classList.toggle("hidden");
+    if (!settingsPanel.classList.contains("hidden")) loadKey();
+  });
+
+  document.getElementById("closeSettings").addEventListener("click", () => {
+    settingsPanel.classList.add("hidden");
+    mainWorkspace.classList.remove("hidden");
+  });
+
+  document.getElementById("showKey").addEventListener("change", event => {
+    geminiKey.type = event.target.checked ? "text" : "password";
+  });
+
+  document.getElementById("saveKey").addEventListener("click", () => {
+    const key = geminiKey.value.trim();
+
+    if (!key) {
+      keyStatus.textContent = "Enter an API key first.";
+      return;
+    }
+
+    try {
+      localStorage.setItem(KEY_NAME, key);
+      keyStatus.textContent = "API key saved in this browser.";
+    } catch {
+      keyStatus.textContent = "Unable to save the key in browser storage.";
+    }
+  });
+
+  document.getElementById("deleteKey").addEventListener("click", () => {
+    try {
+      localStorage.removeItem(KEY_NAME);
+      geminiKey.value = "";
+      keyStatus.textContent = "Saved API key deleted from this browser.";
+    } catch {
+      keyStatus.textContent = "Unable to delete the saved key.";
+    }
+  });
+
+  window.getGeminiApiKey = () => {
+    return localStorage.getItem(KEY_NAME) || "";
+  };
+})();
+</script>
+
 </body>
 </html>
