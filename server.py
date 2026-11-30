@@ -307,10 +307,3 @@ async def download_file(job_id: str, file_type: str):
         filename=filename,
         media_type=media_type
     )
-
-
-app.mount(
-    "/data",
-    StaticFiles(directory=str(DATA)),
-    name="data"
-)
