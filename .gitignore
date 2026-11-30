@@ -1,0 +1,15 @@
+
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+.DS_Store
+
+data/*
+!data/.gitkeep
+
+*_voice_*.mp3
+*_source.wav
