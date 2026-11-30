@@ -1,0 +1,137 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090b12">
+  <title>AI Dubbing Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="app">
+    <header class="navbar">
+      <a class="brand" href="#">
+        <span class="brand-icon">✦</span>
+        <span>AI Dubbing <b>Studio</b></span>
+      </a>
+      <span class="status"><i></i> CLOUD STUDIO</span>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="eyebrow">YOUR PERSONAL AI DUBBING WORKSPACE</div>
+        <h1>Every voice.<br><span>Every language.</span></h1>
+        <p>Transform videos into naturally dubbed experiences with AI-powered transcription, translation and voice generation.</p>
+      </section>
+
+      <section class="workspace">
+        <div class="section-heading">
+          <div>
+            <span class="step">01 — UPLOAD</span>
+            <h2>Upload your video</h2>
+          </div>
+          <span class="limit">MAX 7 MINUTES</span>
+        </div>
+
+        <label class="upload-area" id="dropArea" for="videoInput">
+          <input type="file" id="videoInput" accept="video/*">
+          <div class="upload-icon">↑</div>
+          <h3>Drop your video here</h3>
+          <p>or <span>browse files</span> from your device</p>
+          <small>MP4, MOV, WEBM · Maximum 7 minutes</small>
+        </label>
+
+        <div class="file-info hidden" id="fileInfo">
+          <div class="file-icon">▶</div>
+          <div class="file-details">
+            <strong id="fileName">video.mp4</strong>
+            <small id="fileSize">0 MB</small>
+          </div>
+          <button class="remove-btn" id="removeFile" type="button">✕</button>
+        </div>
+
+        <div class="section-heading settings-heading">
+          <div>
+            <span class="step">02 — CONFIGURATION</span>
+            <h2>Dubbing settings</h2>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <div class="setting">
+            <label for="sourceLanguage">Original language</label>
+            <select id="sourceLanguage">
+              <option value="auto">Auto detect</option>
+              <option value="en">English</option>
+              <option value="hi">Hindi</option>
+              <option value="ko">Korean</option>
+              <option value="ja">Japanese</option>
+              <option value="zh">Chinese</option>
+              <option value="es">Spanish</option>
+            </select>
+          </div>
+
+          <div class="setting">
+            <label for="targetLanguage">Dub language</label>
+            <select id="targetLanguage">
+              <option value="hinglish">Natural Hinglish</option>
+              <option value="hi">Hindi</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+
+          <div class="setting">
+            <label>Translation style</label>
+            <div class="fixed-setting">Natural conversation <span>✓</span></div>
+          </div>
+
+          <div class="setting">
+            <label>Voice strategy</label>
+            <div class="fixed-setting">Distinct AI voices <span>✓</span></div>
+          </div>
+        </div>
+
+        <div class="notice">
+          <span>ⓘ</span>
+          <p>Different synthetic voices will be assigned to detected speakers. This version does not clone original actors' voices or perform lip-sync.</p>
+        </div>
+
+        <button class="primary-btn" id="startBtn" disabled>
+          <span>✦</span> Start AI dubbing <span class="arrow">→</span>
+        </button>
+
+        <section class="progress-section hidden" id="progressSection">
+          <div class="progress-top">
+            <div>
+              <span class="step">03 — PROCESSING</span>
+              <h2 id="jobStatus">Preparing your video...</h2>
+            </div>
+            <strong id="progressPercent">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <p id="progressMessage">Your video is being processed in the cloud.</p>
+        </section>
+
+        <section class="result-section hidden" id="resultSection">
+          <span class="step">04 — COMPLETED</span>
+          <h2>Your dubbed video is ready.</h2>
+          <p id="resultMessage">Download your finished video and subtitles.</p>
+          <a id="downloadVideo" class="download-btn" href="#" download>↓ Download dubbed MP4</a>
+          <a id="downloadSubtitle" class="secondary-download" href="#" download>Download subtitles (.SRT)</a>
+        </section>
+      </section>
+
+      <footer>
+        <span>AI DUBBING STUDIO</span>
+        <span>PERSONAL CLOUD WORKSPACE</span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
